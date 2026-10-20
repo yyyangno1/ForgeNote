@@ -1,0 +1,22 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { PERSONAL_CSP, personalCspPlugin } = require('../build/personal-csp.cjs')
+test('personal production CSP restricts execution/network, not all local rendering', () => {
+  const directives = Object.fromEntries(PERSONAL_CSP.split(';').map(part => part.trim().split(/\s+/)).map(([name, ...values]) => [name, values]))
+  assert.deepEqual(directives['script-src'], ["'self'"])
+  for (const name of ['connect-src', 'media-src', 'object-src', 'frame-src', 'base-uri', 'form-action']) assert.deepEqual(directives[name], ["'none'"])
+  assert.ok(directives['img-src'].includes('data:')); assert.ok(directives['img-src'].includes("'self'"))
+  assert.ok(!PERSONAL_CSP.includes('unsafe-eval'))
+})
+test('plugin injects real enforce-mode meta before resources', () => {
+  const plugin = personalCspPlugin({ command: 'build', storageMode: 'local' })
+  assert.equal(plugin.transformIndexHtml.order, 'pre')
+  const tags = plugin.transformIndexHtml.handler()
+  assert.equal(tags[0].attrs['http-equiv'], 'Content-Security-Policy')
+  assert.equal(tags[0].attrs.content, PERSONAL_CSP); assert.equal(tags[0].injectTo, 'head-prepend')
+})
+test('dev and explicit legacy cloud build are not silently constrained by personal policy', () => {
+  assert.equal(personalCspPlugin({ command: 'serve', storageMode: 'local' }), null)
+  assert.equal(personalCspPlugin({ command: 'build', storageMode: 'cloud' }), null)
+  assert.ok(personalCspPlugin({ command: 'build' }))
+})

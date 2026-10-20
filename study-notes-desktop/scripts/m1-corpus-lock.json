@@ -1,0 +1,13 @@
+{
+  "performanceVersion": "m1-performance-corpus/1",
+  "qualityVersion": "m1-chinese-evidence/1",
+  "qualityFingerprint": "38c6db438da762dbcd51590eecbdbf1785ba6962f65acc55b47d97a5d275cb21",
+  "profiles": [
+    { "scale": "empty", "seed": 101, "fingerprint": "ff26fd03f96248467f2ea2196740af48aa2375225aebbc9b899206dbbb904a87" },
+    { "scale": "small", "seed": 101, "fingerprint": "5ab4b240730e23a574275abe1c8e3ac06b9d0bfc9e2e61b2898cc40f97c41d57" },
+    { "scale": "long", "seed": 101, "fingerprint": "1cfd13724ad0581c9fb3d35c94431a465e92fee589d2a41d9e9d63fe50404858" },
+    { "scale": "target", "seed": 101, "fingerprint": "8e0459e1c19588bc0a25f48e162087d7a5f367d52bd97d1cc470bdf73bfb35be" },
+    { "scale": "target", "seed": 202, "fingerprint": "5475e609ca20a8e2489d327461139b983c15da545b63736ef3af007e2c6691f6" },
+    { "scale": "target", "seed": 303, "fingerprint": "7510700541adf551740818a6cc13b47a8294baff6668e2a9aed69ca1832ce127" }
+  ]
+}

@@ -1,0 +1,24 @@
+<template>
+  <article :class="['learning-task', { completed: status === 'completed', cancelled: status === 'cancelled' }]">
+    <button :class="['task-check', { checked: status === 'completed' }]" :disabled="disabled" :aria-label="(status === 'pending' ? '完成任务：' : status === 'cancelled' ? '重开任务：' : '恢复任务：') + task.title" :aria-pressed="status === 'completed'" @click="$emit('toggle')"><el-icon v-if="status === 'completed'"><Check /></el-icon><span v-else-if="status === 'cancelled'">−</span></button>
+    <div class="task-body"><button class="task-title" :disabled="disabled" :aria-label="'编辑任务：' + task.title" @click="$emit('edit')">{{ task.title }}</button>
+      <div class="task-meta"><span>{{ statusLabels[status] }}</span><span v-if="task.startTime">{{ task.startTime }}{{ task.endTime ? '–' + task.endTime : '' }}</span><span>{{ task.minutes ? '预计 ' + task.minutes + ' 分钟' : '预计用时待定' }}</span><span>{{ task.executionResult?.actualMinutes != null ? '累计实际 ' + task.executionResult.actualMinutes + ' 分钟' : '实际用时未知' }}</span><span v-if="task.date">{{ task.date }}</span><span v-if="task.deadline">截止 {{ task.deadline }}</span><span v-else-if="task.legacyDeadline" class="stale">旧日期 {{ task.legacyDeadline }} · 未核验</span><span v-if="!task.actionVerified" class="stale">建议待核验，不自动安排</span><span v-if="task.priority === 1" class="priority">优先</span><span v-if="task.edited" class="manual">手动调整</span><span v-else-if="task.origin === 'ai'">AI 建议</span><span v-if="task.stale" class="stale">来源已变更{{ task.manualTask ? '，按个人任务保留' : '，请重新分析或采纳' }}</span></div>
+      <details v-if="task.sources.length" class="task-sources"><summary>查看依据</summary><SourceQuotes :sources="task.sources" /></details>
+    </div>
+    <div class="task-actions"><button :disabled="disabled" :aria-label="'记录执行结果：' + task.title" @click="$emit('feedback')">记录结果</button><button :disabled="disabled" :aria-label="'执行历史：' + task.title" @click="$emit('history')">历史 {{ task.execution?.events.length || 0 }}</button><button class="import-button" :disabled="disabled || status === 'cancelled' || task.imported || (!task.manualTask && (task.stale || !task.actionVerified))" :aria-label="(task.imported ? '已加入待办：' : '加入待办：') + task.title" @click="$emit('import')">{{ task.imported ? '已在待办 · 独立副本' : status === 'cancelled' ? '取消事项不加入待办' : '加入待办' }}</button></div>
+  </article>
+</template>
+<script setup>
+import SourceQuotes from './SourceQuotes.vue'
+import { computed } from 'vue'
+import { executionStatus, statusLabels } from '@/utils/execution-ui.mjs'
+const props = defineProps({ task: { type: Object, required: true }, disabled: Boolean })
+const status = computed(() => executionStatus(props.task))
+defineEmits(['toggle', 'edit', 'import', 'feedback', 'history'])
+</script>
+<style scoped>
+.learning-task { display: flex; align-items: flex-start; gap: 11px; padding: 20px 0; border-bottom: 1px solid var(--line); }.learning-task:last-child { border-bottom: 0; }.task-check { display: grid; place-items: center; width: 17px; height: 17px; flex-shrink: 0; border: 1.5px solid #cccdbf; border-radius: 50%; padding: 0; margin-top: 3px; background: transparent; color: var(--green); font-size: 11px; }.task-check.checked { background: #e9eee1; border-color: #a7b496; }.task-body { flex: 1; min-width: 0; }.task-title { display: block; padding: 0; border: 0; background: transparent; color: #454b3e; text-align: left; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }.task-title:hover { color: var(--accent); }.completed .task-title { text-decoration: line-through; color: #939587; }.task-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 10px; line-height: 1.8; color: #929385; margin-top: 7px; }.task-meta .priority,.task-meta .stale { color: #ab8250; }.task-meta .manual { color: #718560; }.import-button { flex-shrink: 0; border: 0; background: #f1ede3; color: #977b45; padding: 5px 7px; border-radius: 5px; font-size: 10px; margin-top: 1px; }.import-button:disabled { background: transparent; color: #939587; }.task-sources { margin-top: 9px; }summary { color: #a39473; font-size: 10px; cursor: pointer; }
+@media (max-width: 1050px) { .learning-task { flex-wrap: wrap; }.task-body { flex-basis: calc(100% - 30px); }.import-button { margin-left: 28px; } }
+.task-meta { font-size:11px; }.cancelled .task-title { color:#939587; }.task-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; max-width:165px; flex-shrink:0; }.task-actions button { border:0; background:transparent; color:#947b4b; padding:5px 0; font:inherit; font-size:11px; }.task-actions .import-button { border-radius:5px; padding:5px 7px; background:#f1ede3; }.task-actions button:disabled { color:#939587; background:transparent; }
+@media (max-width:1050px) { .task-actions { max-width:none; margin-left:29px; justify-content:flex-start; }.task-actions .import-button { margin-left:0; } }
+</style>
