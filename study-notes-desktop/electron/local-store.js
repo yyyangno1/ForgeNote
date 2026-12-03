@@ -58,6 +58,7 @@ function validateState(state) {
 }
 
 function createLocalStore(directory, options = {}) {
+  const upgradeCopy = require('./upgrade-copy')
   const dataPath = path.join(directory, 'notes.json')
   const backupPath = path.join(directory, 'notes.previous.json')
   const migrationPath = path.join(directory, 'notes.v1-backup.json')
@@ -66,30 +67,38 @@ function createLocalStore(directory, options = {}) {
   const assertWritable = options.assertWritable || (() => {})
   let tail = Promise.resolve()
   const queue = action => {
-    const result = tail.then(action)
+    const result = tail.then(() => action())
     tail = result.catch(() => {})
     return result
   }
-  async function read() {
-    let source
-    try { source = await io.readFile(dataPath, 'utf8') }
+  async function read(forWrite = false) {
+    let source, captured = null
+    try {
+      if (forWrite) {
+        captured = await upgradeCopy.capture(dataPath, { io, limit: require('./restore-input').LIMITS.notesBytes })
+        if (captured) source = captured.bytes.toString('utf8')
+      } else source = await io.readFile(dataPath, 'utf8')
+    }
     catch (error) {
-      if (error.code !== 'ENOENT') throw error
+      if (forWrite || error.code !== 'ENOENT') throw error
+    }
+    if (source === undefined) {
       for (const copy of [backupPath, migrationPath]) {
         try { await io.lstat(copy) }
         catch (backupError) { if (backupError.code === 'ENOENT') continue; throw backupError }
         throw new LocalDataError('主数据文件缺失，仍有历史副本；未初始化空库，请保留文件后恢复备份。')
       }
-      return emptyState()
+      const state = emptyState()
+      return forWrite ? { state, captured: null } : state
     }
     try {
       const state = validateState(JSON.parse(source))
       if (state.version === 2) require('./restore-input').validateNotesInput(state)
-      return state
+      return forWrite ? { state, captured } : state
     }
     catch { throw new LocalDataError('本机数据文件无法读取，已停止写入以保留原文件。请在设置中打开数据文件夹，检查 notes.json 和上一版备份。') }
   }
-  async function write(state) {
+  async function write(state, captured) {
     await assertWritable()
     validateState(state)
     const serialized = JSON.stringify(state, null, 2)
@@ -99,19 +108,16 @@ function createLocalStore(directory, options = {}) {
       if (Buffer.byteLength(serialized) > boundary.LIMITS.notesBytes) throw new LocalDataError('记录超过备份恢复容量，未写入本次修改。')
     }
     await io.mkdir(directory, { recursive: true })
-    if (state.version === 2) {
-      try {
-        const original = await io.readFile(dataPath, 'utf8')
-        if (JSON.parse(original).version === 1) {
-          await assertWritable()
-          try { await io.copyFile(dataPath, migrationPath, require('node:fs').constants.COPYFILE_EXCL) }
-          catch (error) {
-            if (error.code !== 'EEXIST') throw error
-            const stat = await io.lstat(migrationPath)
-            if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || await io.readFile(migrationPath, 'utf8') !== original) throw new LocalDataError('记录升级前副本与当前旧版资料不同，原件和副本均未覆盖。')
-          }
-        }
-      } catch (error) { if (error.code !== 'ENOENT') throw error }
+    let preserved = null
+    const guard = async () => {
+      await assertWritable()
+      await upgradeCopy.assertCaptured(dataPath, captured, { io })
+      if (preserved) await upgradeCopy.assertCaptured(preserved.file, preserved, { io })
+      await assertWritable()
+    }
+    await guard()
+    if (state.version === 2 && captured && JSON.parse(captured.bytes).version === 1) {
+      preserved = await upgradeCopy.preserve(captured, migrationPath, { io, beforeWrite: assertWritable })
     }
     const temporary = path.join(directory, `notes-${randomUUID()}.tmp`)
     let handle
@@ -120,10 +126,9 @@ function createLocalStore(directory, options = {}) {
       await handle.writeFile(serialized, 'utf8')
       await handle.sync()
       await handle.close(); handle = null
-      await assertWritable()
-      try { await io.copyFile(dataPath, backupPath) }
-      catch (error) { if (error.code !== 'ENOENT') throw error }
-      await replaceSyncedFile(temporary, dataPath, { io, beforeAttempt: assertWritable })
+      await guard()
+      if (captured) await io.copyFile(dataPath, backupPath)
+      await replaceSyncedFile(temporary, dataPath, { io, beforeAttempt: guard })
     } finally {
       if (handle) await handle.close().catch(() => {})
       await io.unlink(temporary).catch(() => {})
@@ -140,14 +145,15 @@ function createLocalStore(directory, options = {}) {
     return { records: rows.slice((page - 1) * size, page * size), total: rows.length, current: page, size }
   }
   async function dispatch({ method, url, data, params = {} } = {}) {
-    const state = await read()
+    const capturedState = method === 'GET' ? null : await read(true)
+    const state = capturedState ? capturedState.state : await read()
     const today = businessDate(now())
     const timestamp = now().toISOString()
     const payload = data || {}
     if ((method === 'POST' && url === '/todo') || (['PUT', 'DELETE'].includes(method) && /^\/todo\/\d+(\/complete)?$/.test(url))) {
       try {
         const mutation = todoMutations.apply(state, method, url, data, timestamp)
-        if (!mutation.duplicate) await write(mutation.state)
+        if (!mutation.duplicate) await write(mutation.state, capturedState.captured)
         return clone(mutation.result)
       } catch (error) {
         if (error instanceof todoMutations.TodoMutationError) { const safe = new LocalDataError(error.message); safe.code = error.code; throw safe }
@@ -192,7 +198,7 @@ function createLocalStore(directory, options = {}) {
       if (status !== undefined && ![0, 1].includes(status)) throw new LocalDataError('待办筛选条件不正确。')
       return clone(paged(state.todos.map(row => decorateTodo(row, state)).filter(row => status === undefined || row.status === status).sort((a, b) => a.status - b.status || b.id - a.id), params))
     } else throw new LocalDataError('本地版不支持这项操作。')
-    if (changed) await write(state)
+    if (changed) await write(state, capturedState.captured)
     return clone(result)
   }
   return {
@@ -203,7 +209,7 @@ function createLocalStore(directory, options = {}) {
     snapshot: () => queue(async () => clone(await read())),
     importLearningTask: task => queue(async () => {
       if (taskStatus(task) === 'cancelled') throw new LocalDataError('已取消任务不能加入待办，请先重开。')
-      const state = await read()
+      const { state, captured } = await read(true)
       const existing = state.todos.find(row => row.learningTaskId === task.id || row.id === task.sourceTodoId)
       if (existing) return clone(existing)
       // Re-check under the same queue as the write, not only in the caller.
@@ -215,7 +221,7 @@ function createLocalStore(directory, options = {}) {
       const row = { id: state.nextIds.todo++, learningTaskId: task.id, content: text(task.title, 500, '待办', true), dueDate: task.deadline && task.fields?.deadline?.status === 'verified' ? assertDate(task.deadline) : null, plannedDate: task.date ? assertDate(task.date) : null, deadlineOrigin: task.fields?.deadline?.origin === 'user' ? 'user' : 'record', deadlineEvidence: task.fields?.deadline?.evidence || null, priority: task.priority, status: task.completed ? 1 : 0, createTime: now().toISOString(), updateTime: now().toISOString() }
       if (state.version === 2) row.todoRevision = 1
       state.todos.push(row)
-      await write(state)
+      await write(state, captured)
       return clone(row)
     }),
     request: value => queue(() => dispatch(value)),

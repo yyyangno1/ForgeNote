@@ -7,6 +7,7 @@ const policy = require('./learning-policy')
 const guards = require('./learning-guards')
 const execution = require('./task-execution')
 const { FeedbackError } = require('./execution-feedback')
+const upgradeCopy = require('./upgrade-copy')
 const NO_WRITE = Symbol('duplicate execution request')
 const todayKey = guards.businessDate
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -285,20 +286,28 @@ function createLearningService(directory, options) {
   const assertWritable = options.assertWritable || (() => {})
   const statePath = path.join(directory, 'learning.json')
   let tail = Promise.resolve(), active = null, viewSequence = 0
-  const queue = action => { const result = tail.then(action); tail = result.catch(() => {}); return result }
-  async function read() {
-    let source
-    try { source = await fs.readFile(statePath, 'utf8') }
+  const queue = action => { const result = tail.then(() => action()); tail = result.catch(() => {}); return result }
+  async function read(forWrite = false) {
+    let source, captured = null
+    try {
+      if (forWrite) {
+        captured = await upgradeCopy.capture(statePath, { limit: require('./restore-input').LIMITS.learningBytes })
+        if (captured) source = captured.bytes.toString('utf8')
+      } else source = await fs.readFile(statePath, 'utf8')
+    }
     catch (error) {
-      if (error.code !== 'ENOENT') throw error
+      if (forWrite || error.code !== 'ENOENT') throw error
+    }
+    if (source === undefined) {
       for (const suffix of ['.previous', '.v1-backup', '.v2-backup']) {
         try { await fs.lstat(statePath + suffix) }
         catch (backupError) { if (backupError.code === 'ENOENT') continue; throw backupError }
         throw new LocalDataError('学习清单主文件缺失，仍有历史副本，请先恢复备份；未初始化空清单。')
       }
-      return defaults()
+      const state = defaults()
+      return forWrite ? { state, captured: null } : state
     }
-    try { return normalizeLearningState(JSON.parse(source)) }
+    try { const state = normalizeLearningState(JSON.parse(source)); return forWrite ? { state, captured } : state }
     catch { throw new LocalDataError('学习清单文件无法读取，已停止写入以保留原文件。') }
   }
   function validateTask(task) {
@@ -339,7 +348,7 @@ function createLearningService(directory, options) {
     analysis.observations = analysis.observations.filter(row => !row.sources.some(missing))
     if (invalid) { analysis.review = '部分原始记录已删除，相关派生正文不再展示或发送。请重新分析。'; analysis.suggestion = ''; analysis.recordedDuration = policy.stats(analysis.facts); state.pending = null; analysis.redacted = true }
   }
-  async function write(state, job) {
+  async function write(state, job, captured) {
     await assertWritable()
     ensureNotCancelled(job)
     const nextRevision = (state.revision || 0) + 1
@@ -347,33 +356,28 @@ function createLearningService(directory, options) {
     const serialized = JSON.stringify({ ...state, revision: nextRevision }, null, 2)
     if (state.version === 3 && Buffer.byteLength(serialized) > require('./restore-input').LIMITS.learningBytes) throw new LocalDataError('学习资料超过备份恢复容量，未写入本次修改。')
     await fs.mkdir(directory, { recursive: true })
-    // Never replace the first old-format recovery copy during an upgrade.
-    try {
-      const original = await fs.readFile(statePath, 'utf8')
-      const oldVersion = JSON.parse(original).version
-      if (oldVersion === 1) {
-        await assertWritable(); ensureNotCancelled(job)
-        await fs.copyFile(statePath, statePath + '.v1-backup', require('node:fs').constants.COPYFILE_EXCL).catch(error => { if (error.code !== 'EEXIST') throw error })
-      }
-      if (oldVersion === 2 && state.version === 3) {
-        const backup = statePath + '.v2-backup'
-        await assertWritable(); ensureNotCancelled(job)
-        try { await fs.copyFile(statePath, backup, require('node:fs').constants.COPYFILE_EXCL) }
-        catch (error) {
-          if (error.code !== 'EEXIST') throw error
-          const stat = await fs.lstat(backup)
-          if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (await fs.readFile(backup, 'utf8')) !== original) throw new LocalDataError('升级前副本与当前旧版资料不同，已停止写入；原件和副本均未覆盖。')
-        }
-      }
-    } catch (error) { if (error.code !== 'ENOENT') throw error }
+    let preserved = null
+    const writable = async () => { await assertWritable(); ensureNotCancelled(job) }
+    const guard = async () => {
+      await writable()
+      await upgradeCopy.assertCaptured(statePath, captured)
+      if (preserved) await upgradeCopy.assertCaptured(preserved.file, preserved)
+      await writable()
+    }
+    await guard()
+    // The copy is synced from the candidate's original Buffer, not a new read.
+    const oldVersion = captured ? JSON.parse(captured.bytes).version : null
+    if (oldVersion === 1 || (oldVersion === 2 && state.version === 3)) {
+      preserved = await upgradeCopy.preserve(captured, statePath + `.v${oldVersion}-backup`, { beforeWrite: writable })
+    }
     state.revision = nextRevision
     const temp = statePath + `.${randomUUID()}.tmp`
     let handle
     try {
       handle = await fs.open(temp, 'wx'); await handle.writeFile(serialized, 'utf8'); await handle.sync(); await handle.close(); handle = null
-      await assertWritable(); ensureNotCancelled(job)
-      try { await fs.copyFile(statePath, statePath + '.previous') } catch (error) { if (error.code !== 'ENOENT') throw error }
-      await replaceSyncedFile(temp, statePath, { io: options.atomicIO || fs, beforeAttempt: async () => { await assertWritable(); ensureNotCancelled(job) } })
+      await guard()
+      if (captured) await fs.copyFile(statePath, statePath + '.previous')
+      await replaceSyncedFile(temp, statePath, { io: options.atomicIO || fs, beforeAttempt: guard })
     } finally { if (handle) await handle.close().catch(() => {}); await fs.unlink(temp).catch(() => {}) }
   }
   function ensureNotCancelled(job) { if (job?.controller?.signal.aborted) throw new LocalDataError('本次分析已取消，已有记录和清单已保留。') }
@@ -382,7 +386,7 @@ function createLearningService(directory, options) {
       await assertWritable()
       ensureNotCancelled(job)
       if (job?.inputs && (job.inputs.to !== todayKey(now()) || inputFingerprint(snapshot, job.inputs) !== job.inputs.fingerprint)) throw new LocalDataError('本次使用的日记或待办已修改、新增或删除，请重新分析。')
-      const state = await read()
+      const { state, captured } = await read(true)
       const before = hash(state)
       const versions = new Map(state.tasks.map(task => [task.id, { hash: hash(task), revision: task.taskRevision || 0 }]))
       if (snapshot) redactDeleted(state, snapshot)
@@ -403,7 +407,7 @@ function createLearningService(directory, options) {
         const boundary = require('./restore-input')
         boundary.validateBackupStates(snapshot || await store.snapshot(), state)
       }
-      ensureNotCancelled(job); await write(state, job); return result
+      ensureNotCancelled(job); await write(state, job, captured); return result
     }
     return job?.inputs || job?.snapshotOnly ? store.withSnapshot(commit) : commit()
   })
@@ -420,7 +424,7 @@ function createLearningService(directory, options) {
     } catch (error) { if (error instanceof FeedbackError) throw new LocalDataError(error.message); throw error }
   }
   async function publicState() {
-    const state = await queue(read)
+    const state = await queue(() => read())
     const snapshot = await store.snapshot()
     const copy = clone(state)
     redactDeleted(copy, snapshot)

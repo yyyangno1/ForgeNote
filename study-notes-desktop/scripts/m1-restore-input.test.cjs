@@ -58,9 +58,10 @@ test('真实生成器备份、默认空模型以及已删除任务的最小引�
   assert.deepEqual(await fs.readFile(notesPath), original); assert.deepEqual(await fs.readFile(service.statePath), learningOriginal)
 })
 test('真实分析、来源、运行记录及删除回执生成的完整备份兼容', async () => {
-  const b = await bundle({ scale: 'empty' }), store = createLocalStore(path.join(b.folder, 'personal'))
+  const now = () => new Date('2026-10-20T04:00:00.000Z')
+  const b = await bundle({ scale: 'empty' }), store = createLocalStore(path.join(b.folder, 'personal'), { now })
   let calls = 0
-  const service = createLearningService(path.join(store.directory, 'learning'), { store, secureStorage: {}, fetchImpl: async (_, options) => {
+  const service = createLearningService(path.join(store.directory, 'learning'), { store, now, secureStorage: {}, fetchImpl: async (_, options) => {
     calls++
     const input = JSON.parse(JSON.parse(options.body).messages[1].content)
     const diary = input.sources?.find(row => row.kind === 'diary')
