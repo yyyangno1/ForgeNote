@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { isLocalMode } from '@/config/storage'
+import { bindActionNavigation } from '@/utils/action-navigation.mjs'
 
 const routes = [
   {
@@ -63,6 +64,7 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes
 })
+bindActionNavigation(router)
 
 // 路由守卫
 router.beforeEach((to, from, next) => {

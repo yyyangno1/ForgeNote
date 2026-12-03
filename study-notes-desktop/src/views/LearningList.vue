@@ -55,7 +55,7 @@
       <p class="layout-caption">AI 是建议，节奏由你决定。计划日界按北京时间。点击分析才会发送所选记录；日常记录继续离线使用。</p>
     </template>
     <el-dialog v-model="editorOpen" :title="editingId ? '编辑学习任务' : '添加学习任务'" width="min(480px, 92vw)" :close-on-click-modal="false" :before-close="closeEditor">
-      <form class="task-editor" @submit.prevent="saveTask"><label>任务内容<input v-model="taskForm.title" maxlength="500" placeholder="接下来想学什么？" required :disabled="working"></label><div class="editor-two"><label>预计分钟数<input v-model="taskForm.minutes" type="number" min="5" max="720" placeholder="暂不确定" :disabled="working"></label><label>优先级<select v-model.number="taskForm.priority" :disabled="working"><option :value="1">高</option><option :value="2">普通</option><option :value="3">低</option></select></label></div><div class="editor-two"><label>计划日期<input v-model="taskForm.date" type="date" :disabled="working"></label><label>开始时间<input v-model="taskForm.startTime" type="time" :disabled="working"></label></div><label>截止日期 <span>可选，不填写就不设定</span><input v-model="taskForm.deadline" type="date" :disabled="working"></label><label v-if="editingId && needsAdoption" class="recorded-toggle"><input v-model="adoptPersonal" type="checkbox">采纳为我的个人任务（不确认未填写的截止）</label><button v-if="editingId" type="button" class="secondary-button" :disabled="working" @click="releaseSchedule">交回自动安排日期与时间</button><p class="editor-note">只保护实际改动的字段；清空的值不会被自动填回。预计用时是计划安排，不会修改日记中的实际学习记录。加入待办后作为副本管理。</p><div class="editor-footer"><button v-if="editingId" type="button" class="delete-button" :disabled="working" @click="deleteTask">删除任务</button><button type="button" class="secondary-button" :disabled="working" @click="closeEditor()">取消</button><button class="primary-button" :disabled="working || !taskForm.title.trim()">保存任务</button></div></form>
+      <form class="task-editor" @submit.prevent="saveTask"><label>任务内容<input v-model="taskForm.title" maxlength="500" placeholder="接下来想学什么？" required :disabled="working"></label><div class="editor-two"><label>预计分钟数<input v-model="taskForm.minutes" type="number" min="5" max="720" placeholder="暂不确定" :disabled="working"></label><label>优先级<select v-model.number="taskForm.priority" :disabled="working"><option :value="1">高</option><option :value="2">普通</option><option :value="3">低</option></select></label></div><div class="editor-two"><label>计划日期<input v-model="taskForm.date" type="date" :disabled="working"></label><label>开始时间<input v-model="taskForm.startTime" type="time" :disabled="working"></label></div><label>截止日期 <span>可选，不填写就不设定</span><input v-model="taskForm.deadline" type="date" :disabled="working"></label><label v-if="editingId && needsAdoption" class="recorded-toggle"><input v-model="adoptPersonal" type="checkbox">采纳为我的个人任务（不确认未填写的截止）</label><button v-if="editingId" type="button" class="secondary-button" :disabled="working" @click="releaseSchedule">交回自动安排日期与时间</button><p class="editor-note">只保护实际改动的字段；清空的值不会被自动填回。预计用时是计划安排，不会修改日记中的实际学习记录。加入待办后作为副本管理。</p><div class="editor-footer"><button v-if="editingId" type="button" class="delete-button" :disabled="working || deletePending" @click="deleteTask">删除任务</button><button type="button" class="secondary-button" :disabled="working" @click="closeEditor()">取消</button><button class="primary-button" :disabled="working || !taskForm.title.trim()">保存任务</button></div></form>
     </el-dialog>
     <ExecutionFeedback ref="feedbackDialog" :busy="working" @submit="saveFeedback" />
   </div></div>
@@ -66,6 +66,7 @@ import { computed, onMounted, onBeforeUnmount, reactive, ref, nextTick } from 'v
 import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { confirmUnsaved } from '@/utils/unsaved-confirm.mjs'
+import { useActionConfirm } from '@/composables/useActionConfirm'
 import dayjs from 'dayjs'
 import { learningApi } from '@/api/learning'
 import LearningTaskRow from '@/components/LearningTaskRow.vue'
@@ -138,10 +139,13 @@ async function importTask(task) { if (await perform(() => learningApi.importTask
 const editorOpen = ref(false), editingId = ref(null), editorSnapshot = ref(''), editorRevision = ref(null), adoptPersonal = ref(false), editorOperation = ref(''), deleteOperation = ref(''), editorUnconfirmed = ref(false)
 const needsAdoption = computed(() => { const task = state.value.tasks.find(row => row.id === editingId.value); return task && (!task.actionVerified || (task.stale && !task.manualTask) || task.legacyProtected) })
 const taskForm = reactive({ title: '', minutes: '', date: '', startTime: '', deadline: '', priority: 2 })
+const deletePending = ref(false)
+const deleteContext = () => JSON.stringify([editorOpen.value, editingId.value, editorRevision.value, editorOperation.value, deleteOperation.value, state.value.tasks.find(task => task.id === editingId.value)?.taskRevision, taskForm, adoptPersonal.value])
+const deleteConfirmation = useActionConfirm(deleteContext)
 const editorDirty = computed(() => editorOpen.value && (editorUnconfirmed.value || editorSnapshot.value !== JSON.stringify(taskForm) || adoptPersonal.value))
 function editTask(task) { if (working.value) return; editorOperation.value = crypto.randomUUID(); deleteOperation.value = crypto.randomUUID(); editorUnconfirmed.value = false; editorRevision.value = task?.taskRevision ?? null; adoptPersonal.value = false; editingId.value = task?.id || null; Object.assign(taskForm, { title: task?.title || '', minutes: task?.minutes ?? '', date: task?.date || '', startTime: task?.startTime || '', deadline: task?.deadline || '', priority: task?.priority || 2 }); editorSnapshot.value = JSON.stringify(taskForm); editorOpen.value = true }
 async function discardPrompt(message) { try { await confirmUnsaved(ElMessageBox.confirm, message, '保留这次修改？', { confirmButtonText: '放弃修改', cancelButtonText: '继续编辑' }); return true } catch { return false } }
-async function closeEditor(done) { if (working.value || (editorDirty.value && !await discardPrompt('任务还没有保存，离开会放弃这次修改。'))) return; editorOpen.value = false; if (typeof done === 'function') done() }
+async function closeEditor(done) { deleteConfirmation.cancel(); if (working.value || (editorDirty.value && !await discardPrompt('任务还没有保存，离开会放弃这次修改。'))) return; editorOpen.value = false; if (typeof done === 'function') done() }
 function taskPayload(releaseSchedule = false) {
   const baseline = JSON.parse(editorSnapshot.value)
   const changedFields = Object.keys(taskForm).filter(name => String(taskForm[name] ?? '') !== String(baseline[name] ?? ''))
@@ -149,7 +153,17 @@ function taskPayload(releaseSchedule = false) {
 }
 async function releaseSchedule() { const ok = await perform(() => learningApi.saveTask(taskPayload(true))); editorUnconfirmed.value = !ok; if (ok) { editorOpen.value = false; ElMessage.success('已保存其他修改，并交回自动安排') } }
 async function saveTask() { const ok = await perform(() => learningApi.saveTask(taskPayload())); editorUnconfirmed.value = !ok; if (ok) { editorOpen.value = false; ElMessage.success('学习任务已保存') } }
-async function deleteTask() { try { await ElMessageBox.confirm('删除这条学习清单？已经加入待办的副本会保留。', '删除任务', { confirmButtonText: '删除', cancelButtonText: '保留' }) } catch { return }; const ok = await perform(() => learningApi.deleteTask({ id: editingId.value, expectedTaskRevision: editorRevision.value, operationId: deleteOperation.value })); editorUnconfirmed.value = !ok; if (ok) editorOpen.value = false }
+async function deleteTask() {
+  if (working.value || deletePending.value || !editingId.value) return
+  const target = Object.freeze({ id: editingId.value, expectedTaskRevision: editorRevision.value, operationId: deleteOperation.value }), context = deleteContext(), editorId = editorOperation.value
+  deletePending.value = true
+  try {
+    const permit = await deleteConfirmation.request('删除这条学习清单？已经加入待办的副本会保留。', '删除任务', { confirmButtonText: '删除', cancelButtonText: '保留' }, () => deleteContext() === context)
+    if (!permit?.consume()) return
+    const ok = await perform(() => learningApi.deleteTask(target))
+    if (editorOperation.value === editorId && editingId.value === target.id) { editorUnconfirmed.value = !ok; if (ok) editorOpen.value = false }
+  } finally { deletePending.value = false }
+}
 function hasDraft() { return preferencesDirty.value || supplementDirty.value || editorDirty.value || feedbackDialog.value?.hasUnsaved() }
 function handleUnload(event) { if (hasDraft() || feedbackDialog.value?.isSubmitting() || (busy.value && editorOpen.value)) { event.preventDefault(); event.returnValue = '' } }
 onBeforeRouteLeave(async () => { if (feedbackDialog.value?.isSubmitting() || (busy.value && editorOpen.value)) return false; if (!hasDraft()) return true; const discard = await discardPrompt('还有未保存或未确认的偏好、任务或执行记录。已经成功保存的请求不会撤回。'); if (discard) feedbackDialog.value?.discard(); return discard })

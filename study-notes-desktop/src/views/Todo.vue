@@ -41,6 +41,7 @@ import dayjs from 'dayjs'
 import { businessDate } from '@/utils/business-date'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { confirmUnsaved } from '@/utils/unsaved-confirm.mjs'
+import { useActionConfirm } from '@/composables/useActionConfirm'
 import { todoApi } from '@/api/todo'
 import { isLocalMode } from '@/config/storage'
 
@@ -67,6 +68,7 @@ const unverifiedDeadline = ref(false)
 const form = reactive({ content: '', dueDate: null, plannedDate: null, priority: 2, confirmDeadline: false })
 const formDirty = computed(() => dialogVisible.value && (unconfirmed.value || formBaseline.value !== JSON.stringify(form)))
 const rules = { content: [{ required: true, whitespace: true, message: '写下一件你想完成的事', trigger: 'blur' }, { max: 500, message: '待办内容不能超过 500 字', trigger: 'blur' }] }
+const deleteConfirmation = useActionConfirm(() => JSON.stringify(todos.value))
 const emptyTitle = computed(() => filter.value === 'completed' ? '完成的事，会留在这里' : filter.value === 'pending' ? '没有待完成的事' : '从一件小事开始')
 const emptyDescription = computed(() => filter.value === 'completed' ? '勾选待办左侧的圆圈，就能记下一次完成。' : '读几页书，练习一段代码，或留一点时间给自己。')
 let requestId = 0
@@ -155,14 +157,16 @@ async function toggle(todo) {
 }
 async function remove(todo) {
   if (pendingIds.has(todo.id)) return
-  pendingIds.add(todo.id)
+  const target = Object.freeze({ ...todo }), snapshot = JSON.stringify(todo)
+  pendingIds.add(target.id)
   try {
-    await ElMessageBox.confirm(`“${todo.content.length > 70 ? `${todo.content.slice(0, 70)}…` : todo.content}”将被删除。`, '删除这条待办？', { confirmButtonText: '删除', cancelButtonText: '保留', type: 'warning', distinguishCancelAndClose: true })
-    await todoApi.delete(todo)
+    const permit = await deleteConfirmation.request(`“${target.content.length > 70 ? `${target.content.slice(0, 70)}…` : target.content}”将被删除。`, '删除这条待办？', { confirmButtonText: '删除', cancelButtonText: '保留', type: 'warning' }, () => todos.value.some(row => row.id === target.id && JSON.stringify(row) === snapshot))
+    if (!permit?.consume()) return
+    await todoApi.delete(target)
     ElMessage.success('待办已删除')
     await load()
   } catch { /* Cancel/close is intentional; the request handler displays API failures. */ }
-  finally { pendingIds.delete(todo.id) }
+  finally { pendingIds.delete(target.id) }
 }
 function effectiveDue(todo) { return Object.hasOwn(todo, 'effectiveDeadline') ? todo.effectiveDeadline : todo.dueDate }
 function isOverdue(todo) { return todo.status !== 1 && effectiveDue(todo) && dayjs(effectiveDue(todo)).isBefore(dayjs(today.value), 'day') }

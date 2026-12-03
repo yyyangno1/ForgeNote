@@ -25,9 +25,9 @@
   </div>
 </template>
 <script setup>
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { useActionConfirm } from '@/composables/useActionConfirm'
 import { useUserStore } from '@/store/user'
 import dayjs from 'dayjs'
 import { businessDate } from '@/utils/business-date'
@@ -35,6 +35,9 @@ import { isLocalMode } from '@/config/storage'
 const route = useRoute()
 const router = useRouter()
 const user = useUserStore()
+const logoutConfirmation = useActionConfirm(() => JSON.stringify([user.token, user.userId]))
+let accountEpoch = 0, logoutPending = false
+watch(() => [user.token, user.userId], () => { accountEpoch++ }, { flush: 'sync' })
 const now = ref(businessDate())
 let timer
 const navItems = [
@@ -51,9 +54,16 @@ const formattedDate = computed(() => dayjs(now.value).format('YYYY年M月D日'))
 const isSelected = path => route.path === path || (path === '/diary-list' && route.path.startsWith('/diary/'))
 const sectionName = computed(() => navItems.find(item => isSelected(item.path))?.label || '设置')
 async function logout() {
-  try { await ElMessageBox.confirm('退出当前账号？尚未保存的日记会在离开时再次提醒。', '退出登录', { confirmButtonText: '退出', cancelButtonText: '取消' }) } catch { return }
-  const result = await router.push({ path: '/login', query: { logout: '1' } })
-  if (!result) user.logout()
+  if (isLocalMode || logoutPending) return
+  const epoch = accountEpoch, token = user.token, userId = user.userId
+  const sameAccount = () => accountEpoch === epoch && user.token === token && user.userId === userId
+  logoutPending = true
+  try {
+    const permit = await logoutConfirmation.request('退出当前账号？尚未保存的日记会在离开时再次提醒。', '退出登录', { confirmButtonText: '退出', cancelButtonText: '取消' }, sameAccount)
+    if (!permit?.consume()) return
+    const result = await router.push({ path: '/login', query: { logout: '1' } })
+    if (!result && sameAccount()) user.logout()
+  } finally { logoutPending = false }
 }
 onMounted(() => {
   timer = setInterval(() => { now.value = businessDate() }, 30000)
