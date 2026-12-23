@@ -1,7 +1,8 @@
 // C1 source/REST-client/storage verification, not interactive feedback UI approval.
 const fs = require('node:fs/promises'), path = require('node:path'), assert = require('node:assert/strict')
 const { createHash } = require('node:crypto'), { spawn } = require('node:child_process')
-const { inventory, totals } = require('./m1-feedback-verify.cjs')
+const { inventory } = require('./m1-feedback-verify.cjs')
+const { regressionArgs, verifyRegression } = require('./m1-regression.cjs')
 const { cleanEnvironment } = require('../electron/restore-process')
 const { validateNotesInput } = require('../electron/restore-input')
 const root = path.resolve(__dirname, '..'), artifacts = path.join(root, 'ui-artifacts')
@@ -79,9 +80,8 @@ async function main() {
   await fs.writeFile(path.join(directory, 'inputs.json'), JSON.stringify({ startedAt, node: process.version, sourceHashes: before, ordinaryDistBefore: ordinaryDist }, null, 2), { flag: 'wx' })
   let report
   try {
-    const regressionRun = await run(['--test', '--test-timeout=60000', '--test-reporter=tap', '--test-reporter-destination=' + tapPath, 'scripts/*.test.cjs'], path.join(directory, 'regression-process.log'))
-    const tap = await read(tapPath), regression = totals(tap.toString('utf8'))
-    assert.deepEqual(regression, { tests: 669, pass: 669, fail: 0, cancelled: 0, skipped: 0, todo: 0 })
+    const regressionRun = await run(regressionArgs(before, tapPath), path.join(directory, 'regression-process.log'))
+    const tap = await read(tapPath), regression = verifyRegression(tap.toString('utf8'))
     console.log(JSON.stringify({ phase: 'regression', tests: regression.tests, passed: true }))
     const directProofs = await proofs(previous), builds = []
     for (const mode of ['local', 'cloud']) {

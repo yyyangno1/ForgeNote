@@ -4,7 +4,8 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
-const { inventory, totals } = require('./m1-feedback-verify.cjs')
+const { inventory } = require('./m1-feedback-verify.cjs')
+const { regressionArgs, verifyRegression } = require('./m1-regression.cjs')
 const { normalizeLearningState } = require('../electron/learning')
 const { resultOf } = require('../electron/task-execution')
 const root = path.resolve(__dirname, '..'), artifacts = path.join(root, 'ui-artifacts')
@@ -62,7 +63,7 @@ async function main() {
   await fs.mkdir(artifacts, { recursive: true })
   const directory = await fs.mkdtemp(path.join(artifacts, 'm1-feedback-storage-acceptance-')), reportPath = path.join(directory, 'report.json'), tapPath = path.join(directory, 'regression.tap')
   const startedAt = new Date().toISOString(), before = await inventory(), previous = new Set(await fs.readdir(artifacts))
-  const args = ['--test', '--test-timeout=60000', '--test-reporter=tap', '--test-reporter-destination=' + tapPath, 'scripts/*.test.cjs']
+  const args = regressionArgs(before, tapPath)
   const command = { executable: process.execPath, args, cwd: root, node: process.version }
   await fs.writeFile(path.join(directory, 'inputs.json'), JSON.stringify({ startedAt, command, sourceHashes: before }, null, 2), { flag: 'wx' })
   let result
@@ -73,8 +74,7 @@ async function main() {
     child.stdout.on('data', capture); child.stderr.on('data', capture)
     const outcome = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', (code, signal) => resolve({ code, signal })) })
     assert.equal(outcome.code, 0, 'Full regression failed: ' + output); assert.equal(outcome.signal, null)
-    const tap = await file(tapPath), regression = totals(tap.bytes.toString('utf8'))
-    assert.deepEqual(regression, { tests: 640, pass: 640, fail: 0, cancelled: 0, skipped: 0, todo: 0 })
+    const tap = await file(tapPath), regression = verifyRegression(tap.bytes.toString('utf8'))
     const proofs = await directProofs(previous)
     assert.deepEqual(await inventory(), before, 'Source changed during regression or direct proof checks')
     result = { protocol: 'm1-feedback-storage-acceptance/1', startedAt, testedAt: new Date().toISOString(), passed: true, feedbackStoragePassed: true, feedbackFeaturePassed: false, m1_2Passed: false, m1Passed: false, command, process: { exitCode: outcome.code, signal: outcome.signal }, regression, evidence: { path: tap.path, sha256: tap.sha256 }, directProofs: proofs, sourceHashes: before, sourceInventoryEqualBeforeAndAfter: true,

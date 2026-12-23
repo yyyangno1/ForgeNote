@@ -5,6 +5,7 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 const { spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
+const { regressionArgs, verifyRegression, totals } = require('./m1-regression.cjs')
 const { LIMITS } = require('../electron/execution-feedback')
 const root = path.resolve(__dirname, '..')
 const artifacts = path.join(root, 'ui-artifacts')
@@ -32,22 +33,13 @@ async function inventory() {
   for (const name of ['package.json', 'package-lock.json']) await file(name)
   return Object.fromEntries(Object.entries(found).sort(([a], [b]) => a.localeCompare(b)))
 }
-function totals(tap) {
-  const result = {}
-  for (const name of ['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo']) {
-    const matches = [...tap.matchAll(new RegExp('^# ' + name + ' (\\d+)\\r?$', 'gm'))]
-    assert.equal(matches.length, 1, 'Missing/ambiguous TAP total: ' + name)
-    result[name] = Number(matches[0][1])
-  }
-  return result
-}
 async function main() {
   assert.equal(process.argv.length, 2, 'No arbitrary test arguments are accepted')
   await fs.mkdir(artifacts, { recursive: true })
   const directory = await fs.mkdtemp(path.join(artifacts, 'm1-feedback-contract-acceptance-'))
   const reportPath = path.join(directory, 'report.json'), tapPath = path.join(directory, 'regression.tap')
   const startedAt = new Date().toISOString(), before = await inventory()
-  const args = ['--test', '--test-timeout=60000', '--test-reporter=tap', '--test-reporter-destination=' + tapPath, 'scripts/*.test.cjs']
+  const args = regressionArgs(before, tapPath)
   const command = { executable: process.execPath, args, cwd: root }
   await fs.writeFile(path.join(directory, 'inputs.json'), JSON.stringify({ startedAt, command, sourceHashes: before }, null, 2), { flag: 'wx' })
   let result
@@ -67,8 +59,7 @@ async function main() {
     assert.equal(outcome.signal, null)
     const after = await inventory()
     assert.deepEqual(after, before, 'Source changed while regression was running')
-    const tapBytes = await fs.readFile(tapPath), tap = tapBytes.toString('utf8'), regression = totals(tap)
-    assert.deepEqual(regression, { tests: 607, pass: 607, fail: 0, cancelled: 0, skipped: 0, todo: 0 })
+    const tapBytes = await fs.readFile(tapPath), tap = tapBytes.toString('utf8'), regression = verifyRegression(tap)
     assert.match(tap, /ok \d+ - 24 个固定种子 × 80 次合法动作，JSON 往返\/重试\/纠正与独立状态 oracle 一致/)
     assert.match(tap, /ok \d+ - 边界容量不裁剪历史；到上限仍允许同请求重试/)
     const negativePath = path.join(artifacts, 'm1-feedback-contract-adversarial-red-2026-10-18.tap')

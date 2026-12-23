@@ -2,7 +2,7 @@
 const fs = require('node:fs/promises'), path = require('node:path'), assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 const { sources, tree, run, read } = require('./m1-todo-verify.cjs')
-const { totals } = require('./m1-feedback-verify.cjs')
+const { regressionArgs, verifyRegression } = require('./m1-regression.cjs')
 const { cleanEnvironment } = require('../electron/restore-process')
 const root = path.resolve(__dirname, '..'), artifacts = path.join(root, 'ui-artifacts')
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -23,9 +23,8 @@ async function main() {
       builds.push({ mode, command, path: target, files })
       console.log(JSON.stringify({ phase: mode + '-compile', files: Object.keys(files).length, passed: true }))
     }
-    const command = await run(['--test', '--test-timeout=60000', '--test-reporter=tap', '--test-reporter-destination=' + tapPath, 'scripts/*.test.cjs'], path.join(directory, 'regression-process.log'))
-    const tap = await read(tapPath), regression = totals(tap.toString('utf8'))
-    assert.deepEqual(regression, { tests: 685, pass: 685, fail: 0, cancelled: 0, skipped: 0, todo: 0 })
+    const command = await run(regressionArgs(before, tapPath), path.join(directory, 'regression-process.log'))
+    const tap = await read(tapPath), regression = verifyRegression(tap.toString('utf8'))
     assert.deepEqual(await sources(), before, 'Implementation sources changed during checks')
     assert.deepEqual(await tree(path.join(root, 'dist')), ordinaryDist, 'Ordinary renderer output changed')
     report = { protocol: 'm1-execution-implementation/1', startedAt, testedAt: new Date().toISOString(), passed: true, implementationRegressionPassed: true, c2InteractionPassed: false, cPassed: false, m1_2Passed: false, m1Passed: false, node: process.version, sourceHashes: before, sourceInventoryEqualBeforeAndAfter: true, ordinaryDistUnchanged: true, ordinaryDistBefore: ordinaryDist, builds, regression, command, evidence: { path: tapPath, sha256: sha(tap) },
