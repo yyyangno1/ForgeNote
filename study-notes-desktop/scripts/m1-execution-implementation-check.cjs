@@ -31,8 +31,6 @@ async function main() {
       scope: 'Pure UTC+8/form/history adapters, real isolated service summaries and stale analysis fingerprints, full Node regression and local/cloud private compilation; NO actual renderer interaction, screenshot/layout, packaged EXE or native confirmation evidence',
       visibleStarts: 0, formalDataRead: false, externalProviderCalls: 0, nextRequired: 'Actual private-copy hidden renderer actions, correction/CAS/failure/draft protection, narrow/wide layout and existing UI regressions before C2/C acceptance', verifier: { path: __filename, sha256: before['scripts/m1-execution-implementation-check.cjs'] } }
   } catch (error) { report = { protocol: 'm1-execution-implementation/1', startedAt, testedAt: new Date().toISOString(), passed: false, implementationRegressionPassed: false, c2InteractionPassed: false, cPassed: false, m1_2Passed: false, m1Passed: false, error: error.message, sourceHashes: before, ordinaryDistBefore: ordinaryDist } }
-  await fs.writeFile(reportPath, JSON.stringify(report, null, 2), { flag: 'wx' })
-  console.log(JSON.stringify({ reportPath, passed: report.passed, tests: report.regression?.tests, c2InteractionPassed: false, m1_2Passed: false }))
-  if (!report.passed) process.exitCode = 1
+  return { reportPath, report, summary: { reportPath, passed: report.passed, tests: report.regression?.tests, c2InteractionPassed: false, m1_2Passed: false } }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1 })
+require('./m1-entry-coordinator.cjs').runEntry(main).catch(error => { console.error(error.message); process.exitCode = 1 })

@@ -17,6 +17,7 @@ const cases = Object.freeze({
   'm1-capture-marker.test.cjs': 4,
   'm1-csp.test.cjs': 3,
   'm1-data-coordinator.test.cjs': 28,
+  'm1-entry-coordinator.test.cjs': 43,
   'm1-execution-ui.test.cjs': 12,
   'm1-feedback-contract.test.cjs': 52,
   'm1-feedback-storage.test.cjs': 33,
@@ -34,6 +35,7 @@ const cases = Object.freeze({
   'm1-restore-history.test.cjs': 13,
   'm1-restore-input.test.cjs': 53,
   'm1-restore-process.test.cjs': 27,
+  'm1-run-budget.test.cjs': 53,
   'm1-runtime-preload.test.cjs': 4,
   'm1-runtime-provenance.test.cjs': 4,
   'm1-todo-client.test.cjs': 5,
@@ -47,7 +49,8 @@ const cases = Object.freeze({
   'm1-upgrade-copy.test.cjs': 29,
   'm1-window-mode.test.cjs': 8,
   'm1-write-lease.test.cjs': 8,
-  'reliability.test.cjs': 50
+  'reliability.test.cjs': 50,
+  'test-artifact-policy.test.cjs': 35
 })
 const files = Object.keys(cases).map(name => 'scripts/' + name).sort()
 const expected = Object.values(cases).reduce((sum, count) => sum + count, 0)

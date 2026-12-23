@@ -99,9 +99,7 @@ async function main() {
       scope: 'C1 local todo atomic metadata/CAS/idempotency and client protocol, three actual hidden Node restoration hosts, local/cloud isolated compilation; NOT interactive UI, packaged EXE, native dialogs, hardware power loss or M1-2 acceptance',
       visibleStarts: 0, formalDataRead: false, externalProviderCalls: 0, nextAllowedBatch: 'C2 feedback UI then C3 factual review and final C/D validation', remaining: ['feedback actions/history/correction UI', 'draft conflict/navigation checks through actual hidden UI', 'factual review independent from diary totals', 'final current package IPC/EXE and expanded failure matrix'], verifier: { path: __filename, sha256: before['scripts/m1-todo-verify.cjs'] } }
   } catch (error) { report = { protocol: 'm1-todo-guard-acceptance/1', startedAt, testedAt: new Date().toISOString(), passed: false, c1Passed: false, cPassed: false, m1_2Passed: false, m1Passed: false, error: error.message, sourceHashes: before, ordinaryDistBefore: ordinaryDist } }
-  await fs.writeFile(output, JSON.stringify(report, null, 2), { flag: 'wx' })
-  console.log(JSON.stringify({ reportPath: output, passed: report.passed, tests: report.regression?.tests, directProofs: report.directProofs?.length, builds: report.builds?.length, m1_2Passed: false }))
-  if (!report.passed) process.exitCode = 1
+  return { reportPath: output, report, summary: { reportPath: output, passed: report.passed, tests: report.regression?.tests, directProofs: report.directProofs?.length, builds: report.builds?.length, m1_2Passed: false } }
 }
-if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (require.main === module) require('./m1-entry-coordinator.cjs').runEntry(main).catch(error => { console.error(error.message); process.exitCode = 1 })
 module.exports = { sources, tree, run, read }

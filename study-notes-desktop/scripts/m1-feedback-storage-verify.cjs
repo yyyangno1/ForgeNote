@@ -83,8 +83,6 @@ async function main() {
       nextAllowedBatch: 'C: feedback UI, local todo F07 and factual review, then D full candidate validation',
       remaining: ['feedback form/history/corrections UI and ordinary cancellation display', 'local todo target-state/idempotency/version F07', 'factual feedback review and independent-copy wording', 'final current-package IPC/EXE and expanded restoration/crash matrix', 'M1-3 retries/quality and M1-4 performance/real trial'], verifier: { path: __filename, sha256: before['scripts/m1-feedback-storage-verify.cjs'] } }
   } catch (error) { result = { protocol: 'm1-feedback-storage-acceptance/1', startedAt, testedAt: new Date().toISOString(), passed: false, feedbackStoragePassed: false, feedbackFeaturePassed: false, m1_2Passed: false, m1Passed: false, error: error.message, sourceHashes: before, command } }
-  await fs.writeFile(reportPath, JSON.stringify(result, null, 2), { flag: 'wx' })
-  console.log(JSON.stringify({ reportPath, passed: result.passed, tests: result.regression?.tests, directProofs: result.directProofs?.length, m1_2Passed: false, m1Passed: false }))
-  if (!result.passed) process.exitCode = 1
+  return { reportPath, report: result, summary: { reportPath, passed: result.passed, tests: result.regression?.tests, directProofs: result.directProofs?.length, m1_2Passed: false, m1Passed: false } }
 }
-main().catch(error => { console.error(error.message); process.exitCode = 1 })
+require('./m1-entry-coordinator.cjs').runEntry(main).catch(error => { console.error(error.message); process.exitCode = 1 })

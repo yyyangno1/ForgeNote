@@ -82,9 +82,7 @@ async function main() {
   } catch (error) {
     result = { protocol: 'm1-feedback-contract-acceptance/1', startedAt, testedAt: new Date().toISOString(), passed: false, feedbackFeaturePassed: false, m1_2Passed: false, m1Passed: false, error: error.message, command, sourceHashes: before }
   }
-  await fs.writeFile(reportPath, JSON.stringify(result, null, 2), { flag: 'wx' })
-  console.log(JSON.stringify({ reportPath, passed: result.passed, tests: result.regression?.tests, feedbackFeaturePassed: false, m1_2Passed: false, m1Passed: false }))
-  if (!result.passed) process.exitCode = 1
+  return { reportPath, report: result, summary: { reportPath, passed: result.passed, tests: result.regression?.tests, feedbackFeaturePassed: false, m1_2Passed: false, m1Passed: false } }
 }
-if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (require.main === module) require('./m1-entry-coordinator.cjs').runEntry(main).catch(error => { console.error(error.message); process.exitCode = 1 })
 module.exports = { totals, inventory }
